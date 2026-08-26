@@ -18,7 +18,51 @@ The [`InvoiceEscrow::admin`] address controls compliance holds, allowlist, attes
 - **Threshold minimum:** 2-of-3 or higher, with signers geographically distributed and held by distinct legal entities.
 - **Key rotation:** annual or per-governance policy; must be coordinated in advance with signers.
 
-### 1.2 HSM or secure enclave for private keys
+### 1.2 Admin address type: contract vs. account
+
+The `init` entrypoint accepts any `Address` as `admin`, including other deployed contract addresses.
+This enables legitimate governance patterns (multisig contract, DAO timelock), but a *malicious* contract
+admin could bypass the governance multisig assumption described in [ADR-002](adr/ADR-002-auth-boundaries.md)
+by implementing arbitrary logic around `require_auth()`.
+
+#### What the contract does
+
+When `init` detects that `admin` resolves to a deployed contract (WASM or Stellar Asset Contract),
+it emits an **`AdminIsContractWarning`** event (topic symbol `adm_warn`) so indexers and monitoring
+tools can surface the fact for operator review:
+
+```
+topic[0] = "adm_warn"
+topic[1] = "pending"      # placeholder; full invoice_id appears in EscrowInitialized
+data.admin = <contract address>
+```
+
+You can also pass `reject_contract_admin = Some(true)` to `init` to **hard-reject** contract
+addresses as admin outright (error code **181 — `ContractAdminRejected`**).
+
+#### Guidance for deployers
+
+| Scenario | Recommended action |
+|----------|--------------------|
+| Admin is a well-audited multisig contract (M-of-N threshold) | **Allowed.** Monitor `adm_warn` events and verify the contract's governance logic. |
+| Admin is a DAO timelock or governance contract | **Allowed.** Ensure the timelock delay matches operational SLAs. |
+| Admin is an unknown or unaudited contract | **Do not deploy.** Any contract that gains admin access can implement arbitrary hold and freeze logic. |
+| Admin is an EOA (single keypair) | **Not recommended for production.** Use a multisig governance contract instead (§1.1). |
+| You want to prohibit contract admins entirely | Pass `reject_contract_admin = Some(true)` to `init`. The call fails with error 181 if a contract address is supplied. |
+
+#### Event monitoring
+
+Add `adm_warn` to your real-time alerting rules (see §3.1). Any new escrow instance that emits this
+event should be reviewed manually before it is funded.
+
+```
+# Example alert rule (pseudo-code)
+on event where topic[0] == "adm_warn":
+  notify: "Contract-address admin detected on escrow {data.admin}"
+  action: manual-review before allowing funding
+```
+
+### 1.3 HSM or secure enclave for private keys
 
 All signing keys used in deployment, migration, and governance operations must be stored in a hardware security module (HSM) or equivalent (e.g., AWS CloudHSM, YubiHSM, Ledger, Trezor in a trusted setup).
 
@@ -34,7 +78,7 @@ All signing keys used in deployment, migration, and governance operations must b
 3. Signing requests are sent to the HSM; only signatures are returned.
 4. All signing is auditable in HSM logs.
 
-### 1.3 Multi-step deployment ceremony
+### 1.4 Multi-step deployment ceremony
 
 Deployment should follow a formal ceremony, not an automated script:
 
@@ -57,7 +101,7 @@ Deployment should follow a formal ceremony, not an automated script:
    - Deployment is submitted on a secured network connection (VPN, closed network).
    - No rollback without a new formal ceremony and sign-off.
 
-### 1.4 Deployer account
+### 1.5 Deployer account
 
 The `SOURCE_SECRET` (Stellar account funding the deployment) does **not** need to be a multisig. However:
 
@@ -352,6 +396,8 @@ Keep these artifacts **indefinitely** for legal discovery and compliance.
 Before mainnet deployment, confirm:
 
 - [ ] Admin is a multisig governance contract (≥ 2-of-3 signers).
+- [ ] If admin is a contract address, `adm_warn` event monitoring is configured and the contract logic has been audited (§1.2).
+- [ ] If contract-address admins must be prohibited, `reject_contract_admin = Some(true)` was passed to `init`.
 - [ ] All signer keys are stored in HSMs or secure enclaves; private keys never exported.
 - [ ] Pre-deployment external security review is complete and signed off.
 - [ ] Dependency audit (`cargo audit`) shows no advisories.

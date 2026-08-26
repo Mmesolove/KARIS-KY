@@ -8,8 +8,8 @@
 )]
 #[allow(unused_imports)]
 use super::{
-    AttestationDigestRevoked, CollateralRecordedEvt, DataKey, EscrowError, EscrowFunded,
-    EscrowInitialized, FundingTargetUpdated, LiquifactEscrow, LiquifactEscrowClient,
+    AdminIsContractWarning, AttestationDigestRevoked, CollateralRecordedEvt, DataKey, EscrowError,
+    EscrowFunded, EscrowInitialized, FundingTargetUpdated, LiquifactEscrow, LiquifactEscrowClient,
     MaxUniqueInvestorsCapLowered, YieldClaimDelegationRevoked, YieldClaimDelegationSet, YieldTier,
     MAX_ATTESTATION_APPEND_ENTRIES, MAX_DUST_SWEEP_AMOUNT, MAX_FUND_BATCH, SCHEMA_VERSION,
 };
@@ -47,6 +47,7 @@ mod attestations;
 mod batch_claim;
 mod cap_validation;
 mod clone;
+mod contract_admin;
 mod coverage;
 mod dos_analysis;
 mod external_calls;
@@ -138,13 +139,18 @@ pub fn default_init(client: &LiquifactEscrowClient<'_>, env: &Env, admin: &Addre
         &token,
         &None,
         &treasury,
-        &None,
-        &None,
-        &None,
-        &None,
-        &None,
-        &None, // No yield slippage threshold
-        &None, // No settlement notifier
+        &None, // yield_tiers
+        &None, // min_contribution
+        &None, // max_unique_investors
+        &None, // max_per_investor
+        &None, // legal_hold_clear_delay
+        &None, // funding_deadline
+        &None, // max_funding_rate
+        &None, // yield_slippage_threshold
+        &None, // settlement_notifier_contract
+        &None, // kyc_provider_contract
+        &None, // admin_roles
+        &None, // reject_contract_admin
     );
 }
 
@@ -184,16 +190,18 @@ pub fn init_and_fund_with_real_token<'a>(
         &token_id,
         &None,
         &treasury,
-        &None,
-        &None,
-        &None,
-        &None,
-        &None,        &None,
-        &None,
-        &None,
-        &None,
-        &None, // No yield slippage threshold
-        &None, // No settlement notifier
+        &None, // yield_tiers
+        &None, // min_contribution
+        &None, // max_unique_investors
+        &None, // max_per_investor
+        &None, // legal_hold_clear_delay
+        &None, // funding_deadline
+        &None, // max_funding_rate
+        &None, // yield_slippage_threshold
+        &None, // settlement_notifier_contract
+        &None, // kyc_provider_contract
+        &None, // admin_roles
+        &None, // reject_contract_admin
     );
 
     let investor = Address::generate(env);
